@@ -103,9 +103,6 @@ export const builtInFurniture = [
 export const plants = [[-11.48, -1.35], [2.02, -5.13]]
 
 export const printSpot = { position: [3.65, -4.45], rotation: Math.PI / 2 }
-export const coffeeSpots = [[-2.6, -3.95], [-1.52, -3.95], [-.48, -3.95]]
-  .map(position => ({ position, rotation: Math.PI / 2 }))
-
 export const breakSpots = [
   [-5.75, -.93], [-4.67, -.93], [-3.59, -.93], [-2.4, -.93], [-1.28, -.93], [-.18, -.93],
   [-2.52, -2.28], [-1.37, -2.28], [-.25, -2.28],

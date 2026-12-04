@@ -1,10 +1,10 @@
-import { Archive, BriefcaseBusiness, CalendarOff, Coffee, Footprints, Laptop, MessageCircle, Printer, Utensils } from 'lucide-react'
+import { Archive, BriefcaseBusiness, CalendarOff, Coffee, Droplet, Footprints, Laptop, MessageCircle, Printer, Utensils } from 'lucide-react'
 import { activities, formatTime } from '../sim/engine.js'
 import { avatars } from '../data/avatars.js'
 
 const icons = {
   away: Archive, coffee: Coffee, walk: Footprints, work: Laptop, chat: MessageCircle, print: Printer,
-  field: BriefcaseBusiness, leave: CalendarOff, lunch: Utensils,
+  field: BriefcaseBusiness, leave: CalendarOff, lunch: Utensils, water: Droplet,
 }
 
 export function Activity({ activity, withLabel = true }) {
@@ -29,6 +29,6 @@ export function EventRow({ event, staff }) {
   const person = staff.find(item => item.id === event.person)
   return <li className="event-row">
     <Activity activity={event.activity} withLabel={false} />
-    <div><p><strong>{person?.name}</strong> {event.verb}</p><time>{formatTime(event.minute)}</time></div>
+    <div><p><strong>{person?.name}</strong> {event.verb}</p><time>Day {event.day} · {formatTime(event.minute)}</time></div>
   </li>
 }

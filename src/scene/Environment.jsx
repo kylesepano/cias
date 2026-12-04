@@ -73,18 +73,19 @@ function WindowWall({ x, z, width, rotation = 0, select, color }) {
   </group>
 }
 
-function Door({ select, door, palette }) {
+function Door({ select, door, palette, entranceLocked }) {
   const { x, z, width, height, depth, style, color = palette.door } = door
-  const leaf = Math.min(1.03, width * .48)
+  const leaf = width / 2 - .065
   return <group position={[x, 0, z]} scale={[1, height / 2.6, depth / .22]}
     {...objectEvents(select, 'entry', 'Main entrance', 'Employees enter and leave through this doorway')}>
     {[-1, 1].map(side => <Block key={side} at={[side * width / 2, 1.29, 0]} size={[.115, 2.6, .22]} color={color} />)}
     <Block at={[0, 2.52, 0]} size={[width, .17, .23]} color={color} />
-    <group position={[-width / 2 + .075, 0, .055]} rotation={[0, .9, 0]}>
-      <Block at={[leaf / 2, 1.19, 0]} size={[leaf, 2.36, .10]} color={color} />
-      {style === 'glass' && <Block at={[leaf / 2, 1.41, .061]} size={[leaf - .17, 1.59, .022]} color="#c4e1d4" />}
-      <Block at={[leaf * .83, 1.12, .095]} size={[.19, .061, .088]} color="#3d5b55" />
-    </group>
+    {[-1, 1].map(side => <group key={side} position={[side * (width / 2 - .055), 0, .055]}
+      rotation={[0, entranceLocked ? 0 : -side * .96, 0]}>
+      <Block at={[-side * leaf / 2, 1.19, 0]} size={[leaf, 2.36, .10]} color={color} />
+      {style === 'glass' && <Block at={[-side * leaf / 2, 1.41, .061]} size={[leaf - .17, 1.59, .022]} color="#c4e1d4" />}
+      <Block at={[-side * (leaf - .14), 1.12, .095]} size={[.12, .061, .088]} color="#3d5b55" />
+    </group>)}
   </group>
 }
 
@@ -106,11 +107,11 @@ function Partition({ wall, select, palette }) {
   </group>
 }
 
-function Partitions({ select, layout }) {
+function Partitions({ select, layout, entranceLocked }) {
   return <>
     {layout.exteriorWalls.map((wall, i) => <WindowWall key={i} x={wall.x} z={wall.z} width={i === 2 ? wall.depth : wall.width}
       rotation={i === 2 ? Math.PI / 2 : 0} select={select} color={layout.palette.wall} />)}
-    <Door select={select} door={layout.door} palette={layout.palette} />
+    <Door select={select} door={layout.door} palette={layout.palette} entranceLocked={entranceLocked} />
     {layout.items.filter(item => item.type === 'wall').map(wall => <Partition key={wall.id} {...{ wall, select, palette: layout.palette }} />)}
   </>
 }
@@ -133,17 +134,51 @@ function PrinterStation({ select, layout }) {
   )
 }
 
+function Table({ width, depth, height, color, frame }) {
+  return <>
+    <Block at={[0, height - .045, 0]} size={[width, .09, depth]} color={color} />
+    {[-1, 1].map(side => <Block key={side} at={[side * width * .36, (height - .09) / 2, 0]}
+      size={[.09, height - .09, depth * .76]} color={frame} />)}
+  </>
+}
+
+function Appliance({ type, width, depth, color, palette }) {
+  const oven = type === 'oven'
+  return <>
+    <Table {...{ width, depth }} height={.82} color={palette.wood} frame={palette.wall} />
+    {oven ? <>
+      <Block at={[0, 1.045, -.025]} size={[.79, .45, .57]} color={color ?? '#a5adb0'} />
+      <Block at={[-.085, 1.035, .265]} size={[.55, .35, .022]} color="#323e43" />
+      <Block at={[-.085, 1.025, .279]} size={[.465, .22, .012]} color="#637777" />
+      <Block at={[-.085, 1.175, .306]} size={[.445, .035, .04]} color="#d7ddda" />
+      {[1.155, 1.045, .94].map(y => <Round key={y} at={[.281, y, .28]} size={[.059, .04, .059]}
+        rotation={[Math.PI / 2, 0, 0]} color="#374649" />)}
+    </> : <>
+      <Block at={[0, .965, -.02]} size={[.65, .29, .52]} color={color ?? '#dce4dc'} />
+      <Block at={[0, 1.105, -.035]} size={[.58, .05, .4]} color="#82918f" />
+      <Block at={[0, .983, .244]} size={[.45, .067, .022]} color="#364b4d" />
+      <Block at={[0, .961, .265]} size={[.33, .014, .095]} color="#f4f1e6" />
+      <Block at={[.241, 1.135, .095]} size={[.083, .014, .062]} color="#769c90" />
+    </>}
+  </>
+}
+
 function Decoration({ item, select, palette }) {
   const { id, name, width, depth, type, variant, scale, color, height = 1.7 } = item
-  const tableHeight = item.height ?? .62
-  return <group {...itemPose(item)} {...objectEvents(select, id, name, 'Office decoration')}>
+  const detail = type === 'oven' ? 'Countertop oven on a stand' :
+    type === 'small-printer' ? 'Compact printer on a stand' : 'Office furnishing'
+  return <group {...itemPose(item)} {...objectEvents(select, id, name, detail)}>
     {type === 'plant' && <Plant at={[0, 0, 0]} size={scale} variant={variant} potColor={color} />}
     {type === 'rug' && <Block at={[0, .035, 0]} size={[width, .023, depth]} color={color ?? palette.fabric} shadow={false} />}
-    {type === 'table' && <>
-      <Block at={[0, tableHeight - .045, 0]} size={[width, .09, depth]} color={color ?? palette.wood} />
-      {[-1, 1].map(side => <Block key={side} at={[side * width * .36, (tableHeight - .09) / 2, 0]}
-        size={[.09, tableHeight - .09, depth * .76]} color={palette.wall} />)}
+    {(type === 'table' || type === 'rectangular-table') &&
+      <Table {...{ width, depth }} height={item.height ?? .62} color={color ?? palette.wood} frame={palette.wall} />}
+    {type === 'round-table' && <>
+      <Round at={[0, height - .045, 0]} size={[width, .09, depth]} color={color ?? palette.wood} />
+      <Round at={[0, height / 2, 0]} size={[.13, height - .05, .13]} color={palette.wall} />
+      <Round at={[0, .042, 0]} size={[.57, .084, .57]} color={palette.wall} />
     </>}
+    {type === 'chair' && <Chair color={color ?? palette.fabric} />}
+    {(type === 'oven' || type === 'small-printer') && <Appliance {...{ type, width, depth, color, palette }} />}
     {type === 'cabinet' && <>
       <Block at={[0, height / 2 + .04, 0]} size={[width, height - .08, depth]} color={color ?? palette.wood} />
       <Block at={[0, .055, 0]} size={[width - .08, .11, depth - .07]} color={palette.wall} />
@@ -189,15 +224,15 @@ function Decoration({ item, select, palette }) {
   </group>
 }
 
-export function Environment({ select, layout, activeItem }) {
+export function Environment({ select, layout, activeItem, entranceLocked }) {
   const { items, workstations, palette } = layout
   const [selectionWidth, , selectionDepth] = itemScale(activeItem ?? undefined)
   return <>
     <Floor layout={layout} />
-    <Partitions {...{ select, layout }} />
+    <Partitions {...{ select, layout, entranceLocked }} />
     <PrinterStation {...{ select, layout }} />
     {workstations.map((desk, index) => <Desk key={desk.id} {...{ desk, index, select, palette }} />)}
-    {items.filter(item => ['plant', 'rug', 'table', 'cabinet', 'dispenser', 'storage', 'water-storage', 'paper-box', 'mop'].includes(item.type)).map(item =>
+    {items.filter(item => !['desk', 'service', 'wall', 'entrance'].includes(item.type)).map(item =>
       <Decoration key={item.id} {...{ item, select, palette }} />)}
     {activeItem && <mesh position={[activeItem.x, .057, activeItem.z]} rotation={[-Math.PI / 2, 0, activeItem.angle * Math.PI / 180]} raycast={() => null}>
       <planeGeometry args={[activeItem.width * selectionWidth + .23, activeItem.depth * selectionDepth + .23]} />

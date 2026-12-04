@@ -54,6 +54,8 @@ function ProceduralAvatar({ person, config, simulation }) {
   const arms = useRef([])
   const elbows = useRef([])
   const mug = useRef()
+  const waterCup = useRef()
+  const lunchBox = useRef()
   const paper = useRef()
   const lastTime = useRef(-1)
   const { skin, hair, face, extra } = avatars[config.avatar]
@@ -77,6 +79,8 @@ function ProceduralAvatar({ person, config, simulation }) {
       elbows.current[i].rotation.x = blend(elbows.current[i].rotation.x, pose.arms[i].elbow)
     }
     mug.current.visible = person.lunchSince === null && person.activity === 'coffee'
+    waterCup.current.visible = person.lunchSince === null && person.activity === 'water'
+    lunchBox.current.visible = person.lunchSince === null && person.activity === 'oven'
     paper.current.visible = person.lunchSince === null && person.activity === 'print'
   })
   return <group ref={hips} position={[0, .89, 0]}>
@@ -115,6 +119,14 @@ function ProceduralAvatar({ person, config, simulation }) {
               <Round size={[.154, .17, .154]} color="#f3d0a5" />
               <Round at={[0, .089, 0]} size={[.115, .015, .115]} color="#644235" />
               <Block at={[.086, -.002, 0]} size={[.068, .087, .047]} color="#f3d0a5" />
+            </group>
+            <group ref={waterCup} visible={false} position={[0, -.27, .1]} rotation={[1.1, 0, 0]}>
+              <Round size={[.132, .17, .132]} shape="cone" color="#bbd9e1" />
+              <Round at={[0, .082, 0]} size={[.127, .012, .127]} color="#e3f3ef" />
+            </group>
+            <group ref={lunchBox} visible={false} position={[-.13, -.275, .09]} rotation={[.73, 0, 0]}>
+              <Block size={[.29, .09, .21]} color="#88a788" />
+              <Block at={[0, .054, 0]} size={[.31, .025, .23]} color="#bdd4ac" />
             </group>
             <group ref={paper} visible={false}><Block at={[0, -.302, .077]} size={[.225, .025, .32]} color="#faf7e9" rotation={[.18, .2, 0]} /></group>
           </>}

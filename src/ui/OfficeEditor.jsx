@@ -6,7 +6,12 @@ const colorControls = { floor: 'Floor', wall: 'Walls', wood: 'Tabletops', fabric
 const categories = {
   desk: 'Cubicles & executive desks', service: 'Office furniture', storage: 'Utility storage', 'water-storage': 'Water storage', plant: 'Plants',
   'paper-box': 'Paper storage', mop: 'Cleaning supplies',
-  rug: 'Rugs', table: 'Side tables', cabinet: 'Storage cabinets', dispenser: 'Water dispensers', wall: 'Partitions', entrance: 'Main entrance',
+  rug: 'Rugs', table: 'Side tables', 'rectangular-table': 'Rectangular tables', 'round-table': 'Round tables', chair: 'Chairs',
+  oven: 'Ovens', 'small-printer': 'Small printers', cabinet: 'Storage cabinets', dispenser: 'Water dispensers', wall: 'Partitions', entrance: 'Main entrance',
+}
+const itemColors = {
+  service: '#dce4dc', 'small-printer': '#dce4dc', oven: '#a5adb0', dispenser: '#e6eee9',
+  'water-storage': '#75a9ca', 'paper-box': '#b98a60', mop: '#927152',
 }
 
 function NumberField({ label, value, min, max, step = .25, change }) {
@@ -24,7 +29,7 @@ function NumberField({ label, value, min, max, step = .25, change }) {
 }
 
 export function OfficeEditor({ draft, layout, activeItem, select, changeItem, setTheme, setColor, add, remove,
-  place, placing, reset, close, save, error }) {
+  place, placing, reset, close, save, error, saving }) {
   const controlId = useId()
   const [newType, setNewType] = useState('plant')
   const [tab, setTab] = useState('layout')
@@ -33,24 +38,22 @@ export function OfficeEditor({ draft, layout, activeItem, select, changeItem, se
   const wall = item?.type === 'wall'
   const removable = item && Object.hasOwn(additions, item.type)
   const xLimit = entrance ? itemLimits.entrance : itemLimits.x
-  const itemColor = item?.color ?? (wall ? layout.palette.wall : entrance ? layout.palette.door :
+  const itemColor = item?.color ?? itemColors[item?.type] ?? (wall ? layout.palette.wall : entrance ? layout.palette.door :
     item?.type === 'plant' ? item.variant ? '#bf7865' : '#f3dfbd' :
-      item?.id === 'printer' ? '#dce4dc' : item?.type === 'dispenser' ? '#e6eee9' : item?.type === 'water-storage' ? '#75a9ca' :
-        item?.type === 'paper-box' ? '#b98a60' : item?.type === 'mop' ? '#927152' :
-        item?.opening || item?.type === 'rug' || item?.type === 'storage' ? layout.palette.fabric : layout.palette.wood)
+      item?.opening || ['chair', 'rug', 'storage'].includes(item?.type) ? layout.palette.fabric : layout.palette.wood)
   const tabId = controlId + '-item'
 
   return <>
     <div className="editor-heading">
       <span className="side-heading-icon"><Move size={18} /></span>
       <div><h2>Office editor</h2><p>Simulation paused</p></div>
-      <button type="button" className="icon-button" aria-label="Close office editor" title="Cancel edits" onClick={close}><X size={18} /></button>
+      <button type="button" className="icon-button" aria-label="Close office editor" title="Cancel edits" onClick={close} disabled={saving}><X size={18} /></button>
     </div>
-    <div className="side-tabs" role="group" aria-label="Editor view">
+    <div className="side-tabs" role="group" aria-label="Editor view" inert={saving}>
       <button type="button" aria-pressed={tab === 'layout'} className={tab === 'layout' ? 'tab-active' : ''} onClick={() => setTab('layout')}><Armchair size={15} /> Layout</button>
       <button type="button" aria-pressed={tab === 'style'} className={tab === 'style' ? 'tab-active' : ''} onClick={() => setTab('style')}><Palette size={15} /> Appearance</button>
     </div>
-    <div className="editor-body">
+    <div className="editor-body" inert={saving}>
       {tab === 'style' ? <>
         <label className="editor-field" htmlFor={controlId + '-theme'}>Office theme</label>
         <select id={controlId + '-theme'} className="editor-select" value={draft.theme} onChange={event => setTheme(event.target.value)}>
@@ -117,12 +120,12 @@ export function OfficeEditor({ draft, layout, activeItem, select, changeItem, se
     </div>
     <div className="editor-footer">
       {error && <p className="editor-error" role="alert">{error}</p>}
-      <button type="button" className="secondary-button" onClick={() => save(true)}>Save as default</button>
+      <button type="button" className="secondary-button" onClick={() => save(true)} disabled={saving}>Save as default</button>
       <p className="editor-note">Saving layout changes restarts the workday.</p>
       <div className="editor-actions">
-        <button type="button" title="Restore your default layout in this draft" className="icon-button" aria-label="Restore default layout" onClick={reset}><RotateCcw size={16} /></button>
-        <button type="button" className="secondary-button" onClick={close}>Cancel</button>
-        <button type="button" className="solid-button" onClick={() => save()}><Check size={15} /> Save office</button>
+        <button type="button" title="Restore your default layout in this draft" className="icon-button" aria-label="Restore default layout" onClick={reset} disabled={saving}><RotateCcw size={16} /></button>
+        <button type="button" className="secondary-button" onClick={close} disabled={saving}>Cancel</button>
+        <button type="button" className="solid-button" onClick={() => save()} disabled={saving}><Check size={15} /> {saving ? 'Saving…' : 'Save office'}</button>
       </div>
     </div>
   </>

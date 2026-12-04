@@ -21,9 +21,10 @@ function Driver({ simulation, running, speed, refresh }) {
   const next = useRef(0)
   useFrame((_, dt) => {
     if (!running) return
+    const wasLocked = simulation.entranceLocked
     simulation.update(dt, speed)
     next.current += dt
-    if (next.current >= .18) {
+    if (next.current >= .18 || wasLocked !== simulation.entranceLocked) {
       next.current = 0
       refresh()
     }
@@ -93,7 +94,7 @@ function ViewControls({ follow, simulation, command }) {
 }
 
 export function OfficeScene({ simulation, people, running, speed, refresh, names, indicators, selection,
-  selectPerson, selectObject, follow, command, picker, startDrag, dropDesks, layout, editing, activeItem, lightsOff }) {
+  selectPerson, selectObject, follow, command, picker, startDrag, dropDesks, layout, editing, activeItem, lightsOff, entranceLocked, darkMode }) {
   const nodes = useRef({})
   const dropNodes = useRef({})
   const environment = useRef(null)
@@ -101,10 +102,10 @@ export function OfficeScene({ simulation, people, running, speed, refresh, names
     <Canvas orthographic camera={cameraConfig} shadows={{ type: 2 }} dpr={[1, 1.5]}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       fallback={<div className="canvas-fallback">WebGL is required to render the office.</div>}>
-      <color attach="background" args={[layout.palette.scene]} />
-      <ambientLight intensity={lightsOff ? 0 : 1.17} />
-      <hemisphereLight color={lightsOff ? '#c8d9f5' : '#f6fff0'} groundColor="#8fa99d" intensity={lightsOff ? .4 : 1.5} />
-      <directionalLight position={[-9, 23, 11]} intensity={lightsOff ? 0 : 2.27} color="#fff1d4" castShadow={!lightsOff}
+      <color attach="background" args={[darkMode ? '#23322b' : layout.palette.scene]} />
+      <ambientLight intensity={lightsOff ? 0 : darkMode ? .87 : 1.17} />
+      <hemisphereLight color={lightsOff ? '#c8d9f5' : '#f6fff0'} groundColor="#8fa99d" intensity={lightsOff ? .4 : darkMode ? 1.22 : 1.5} />
+      <directionalLight position={[-9, 23, 11]} intensity={lightsOff ? 0 : darkMode ? 1.85 : 2.27} color="#fff1d4" castShadow={!lightsOff}
         shadow-mapSize={[2048, 2048]} shadow-camera-left={-22} shadow-camera-right={22}
         shadow-camera-top={18} shadow-camera-bottom={-18} shadow-camera-far={60}
         shadow-bias={-.00022} shadow-normalBias={.032} />
@@ -112,7 +113,7 @@ export function OfficeScene({ simulation, people, running, speed, refresh, names
         <planeGeometry args={[300, 300]} />
         <shadowMaterial opacity={.18} />
       </mesh>
-      <group ref={environment}><StaticEnvironment select={selectObject} {...{ layout, activeItem }} /></group>
+      <group ref={environment}><StaticEnvironment select={selectObject} {...{ layout, activeItem, entranceLocked }} /></group>
       <Driver {...{ simulation, running, speed, refresh }} />
       <ViewControls {...{ follow, simulation, command }} />
       {!editing && people.map((config, index) => <Character key={config.id}

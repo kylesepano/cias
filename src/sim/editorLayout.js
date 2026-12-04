@@ -14,7 +14,7 @@ function collisions(layout) {
 
 export const initialLayout = buildLayout(originalDesign)
 export const layoutGeometry = layout => JSON.stringify([layout.entry, layout.obstacles,
-  layout.workstations.map(desk => desk.seat), layout.printSpot, layout.coffeeSpots, layout.chatSpots, layout.breakSpots])
+  layout.workstations.map(desk => desk.seat), layout.printSpot, layout.waterSpots, layout.ovenSpots, layout.chatSpots, layout.breakSpots])
 const originalCollisions = new Set(collisions(initialLayout).map(pair => pair.map(item => item.id).sort().join('/')))
 const offsets = [[0, 0], ...Array.from({ length: 12 }, (_, i) => .5 * (i + 1)).flatMap(distance =>
   [[distance, 0], [-distance, 0], [0, distance], [0, -distance],
@@ -31,6 +31,25 @@ function relocateSpots(spots, reachable) {
     placed.push({ ...spot, position })
   }
   return placed
+}
+
+function applianceSpots(items, type, reachable, claimed) {
+  return items.filter(item => item.type === type).flatMap(item => {
+    const angle = item.angle * Math.PI / 180
+    const sin = Math.sin(angle)
+    const cos = Math.cos(angle)
+    const front = item.depth * (item.sizeZ ?? 1) / 2
+    for (const gap of [.34, .48, .62]) {
+      for (const offset of [0, -.2, .2]) {
+        const distance = front + gap
+        const position = [item.x + sin * distance + cos * offset, item.z + cos * distance - sin * offset]
+        if (!reachable(position) || claimed.some(point => Math.hypot(position[0] - point[0], position[1] - point[1]) < .65)) continue
+        claimed.push(position)
+        return [{ stationId: item.id, position, rotation: Math.atan2(item.x - position[0], item.z - position[1]) }]
+      }
+    }
+    return []
+  })
 }
 
 export function prepareLayout(value) {
@@ -51,9 +70,11 @@ export function prepareLayout(value) {
   if (!reachable(layout.printSpot.position)) return { error: 'Leave a clear route from the main entrance to the printer station.' }
   const breakSpots = relocateSpots(layout.breakSpots, reachable)
   const chatSpots = relocateSpots(layout.chatSpots, reachable)
-  const coffeeSpots = relocateSpots(layout.coffeeSpots, reachable)
-  if (!breakSpots || !chatSpots || !coffeeSpots) return { error: 'Leave more open floor space for employee breaks.' }
-  return { design, layout: { ...layout, breakSpots, chatSpots, coffeeSpots }, navigation }
+  if (!breakSpots || !chatSpots) return { error: 'Leave more open floor space for employee breaks.' }
+  const claimed = [layout.printSpot.position]
+  const waterSpots = applianceSpots(layout.items, 'dispenser', reachable, claimed)
+  const ovenSpots = applianceSpots(layout.items, 'oven', reachable, claimed)
+  return { design, layout: { ...layout, breakSpots, chatSpots, waterSpots, ovenSpots }, navigation }
 }
 
 export function loadOfficeLayout(storage, key = officeLayoutKey) {

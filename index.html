@@ -4,9 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f7f4" />
-    <meta name="description" content="A live, interactive 3D office simulation." />
+    <script>
+      let savedTheme
+      try { savedTheme = localStorage.getItem('office-simulator.display-theme') } catch {}
+      const dark = savedTheme === 'dark' ||
+        (savedTheme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      if (dark) document.querySelector('meta[name="theme-color"]').content = '#141e1a'
+    </script>
+    <meta
+      name="description"
+      content="A live, interactive 3D office simulation."
+    />
     <link rel="icon" type="image/svg+xml" href="./office.svg" />
-    <title>Office Simulator</title>
+    <title>City Internal Audit Services - CDO</title>
   </head>
   <body>
     <div id="root"></div>

@@ -1,12 +1,14 @@
 ﻿import assert from 'node:assert/strict'
 import test from 'node:test'
 import { day, employees } from '../data/employees.js'
-import { breakSpots, builtInFurniture, chatSpots, coffeeSpots, cubicleShape, entry, office, printSpot, walls, workstations, zones } from '../data/layout.js'
+import { makeAddition, originalDesign } from '../data/officeDesign.js'
+import { breakSpots, builtInFurniture, chatSpots, cubicleShape, entry, office, printSpot, walls, workstations, zones } from '../data/layout.js'
 import { applyCompactSeating, restoreStaff } from '../data/roster.js'
 import { OfficeSimulation, formatTime } from './engine.js'
+import { prepareLayout } from './editorLayout.js'
 import { clearSegment, findPath, isWalkable } from './navigation.js'
 
-function advanceUntil(sim, condition, maxSteps = 7500) {
+function advanceUntil(sim, condition, maxSteps = 20000) {
   for (let step = 0; step < maxSteps && !condition(); step++) sim.step(.1)
   assert.ok(condition(), 'Simulation did not reach the expected state')
 }
@@ -93,7 +95,7 @@ test('the named seating matches the reference and has access to the printer and 
 test('any available desk connects to every scheduled destination with clear segments', () => {
   const destinations = [
     entry, printSpot.position, ...workstations.map(item => item.seat.approach),
-    ...chatSpots.map(item => item.position), ...coffeeSpots.map(item => item.position), ...breakSpots.map(item => item.position),
+    ...chatSpots.map(item => item.position), ...breakSpots.map(item => item.position),
   ]
   for (const from of destinations) for (const to of destinations) {
     const path = findPath(from, to)
@@ -111,7 +113,7 @@ test('ten employees complete their activities while speed and frame time change'
   const frameTimes = [1 / 144, 1 / 29, 1 / 60, 1 / 48]
   const speeds = [1, 2, 5]
   let frame = 0
-  while (!sim.finished && frame < 45000) {
+  while (sim.people.some(person => person.phase !== 'finished') && frame < 45000) {
     const previous = sim.people.map(person => ({ x: person.x, z: person.z }))
     sim.update(frameTimes[frame % frameTimes.length], speeds[Math.floor(frame / 111) % speeds.length])
     const occupied = new Set()
@@ -124,10 +126,11 @@ test('ten employees complete their activities while speed and frame time change'
         if (person.x !== previous[index].x || person.z !== previous[index].z) movements.set(person.id, true)
       }
       if (person.activity === 'print') printing++
-      if (person.phase === 'work') {
+      if (person.phase === 'work' || person.activity === 'coffee') {
         const { seat } = sim.workstation(person)
         assert.deepEqual([person.x, person.z], seat.position)
         assert.equal(person.angle, seat.rotation)
+        assert.equal(person.seated?.deskId, employees[index].desk)
       }
       if (person.seated) {
         const seat = String(person.seated.position)
@@ -142,11 +145,51 @@ test('ten employees complete their activities while speed and frame time change'
   assert.deepEqual(sim.routeFailures, [])
   assert.ok(['idle', 'walking', 'standing', 'sitting', 'typing', 'coffee', 'print', 'chat'].every(activity => seen.has(activity)))
   assert.ok(['rising', 'lowering', 'orient'].every(phase => phases.has(phase)))
-  assert.ok(sim.finished)
+  assert.ok(sim.people.every(person => person.phase === 'finished'))
   assert.ok(sim.people.every(person => person.done.size === person.schedule.length))
+  assert.ok(sim.people.every(person => person.schedule.every(event => !['water', 'oven'].includes(event.kind))))
   sim.restart()
   assert.ok(sim.people.every(person => !person.visible && !person.done.size))
   assert.equal(sim.log.length, 0)
+})
+
+test('employees use reachable appliances in turn and prepare lunch before noon', () => {
+  const fixtures = prepareLayout({
+    ...originalDesign,
+    added: [makeAddition('custom-1', 'oven', -4.75, -2.8), makeAddition('custom-2', 'dispenser', -2.5, -3.5)],
+    changes: { 'custom-1': { x: -4.75, z: -2.8 }, 'custom-2': { x: -2.5, z: -3.5, angle: 90, sizeZ: 1.1 } },
+  })
+  assert.ok(!fixtures.error, fixtures.error)
+  const { waterSpots: [water], ovenSpots: [oven] } = fixtures.layout
+  assert.ok(water.position[0] > -2.5)
+  assert.ok(oven.position[1] > -2.8)
+  const openDesks = fixtures.layout.workstations.filter(desk => !employees.some(person => person.desk === desk.id))
+  const staff = [...employees, ...openDesks.map(({ id }) => ({ ...employees[0], id: 'employee-' + id, desk: id }))]
+  const sim = new OfficeSimulation(staff, fixtures)
+  const prepared = new Set()
+  const gotWater = new Set()
+  for (let step = 0; sim.people.some(person => person.phase !== 'finished') && step < 20000; step++) {
+    sim.step(.1)
+    const using = new Set()
+    for (const person of sim.people) {
+      if (person.phase !== 'task' || !['water', 'oven'].includes(person.activity)) continue
+      const station = person.activity === 'water' ? water : oven
+      assert.deepEqual([person.x, person.z], station.position)
+      assert.equal(person.seated, null)
+      assert.ok(!using.has(station.stationId))
+      using.add(station.stationId)
+      if (person.activity === 'water') gotWater.add(person.id)
+      else {
+        assert.ok(sim.minute < day.lunchStart)
+        prepared.add(person.id)
+      }
+    }
+  }
+  assert.ok(sim.people.every(person => person.phase === 'finished'))
+  assert.equal(prepared.size, staff.length)
+  assert.equal(gotWater.size, staff.length)
+  assert.deepEqual(sim.routeFailures, [])
+  assert.equal(sim.reservations.size, 0)
 })
 
 test('reassignment keeps the workday running and holds the old cubicle until the employee stands', () => {
@@ -185,7 +228,7 @@ test('a full office supports new hires and restores custom profiles', () => {
   assert.equal(legacy[0].name, 'Saved Director')
   assert.equal(legacy[0].avatar, 'short')
   assert.equal(legacy[0].gender, employees[0].gender)
-  advanceUntil(sim, () => sim.finished)
+  advanceUntil(sim, () => sim.people.every(person => person.phase === 'finished'))
   assert.deepEqual(sim.routeFailures, [])
   assert.ok(sim.people.every(person => person.done.size + person.skipped.size === person.schedule.length))
 })
@@ -218,12 +261,19 @@ test('manual statuses move employees and leave overrides and restores a manual s
   assert.equal(sim.routeFailures.length, 0)
 })
 
-test('the day opens at 8, pauses work from noon to 1 and closes at 5', () => {
+test('a full day includes early arrivals, lunch, overtime, and lights off in an empty office at night', () => {
   const sim = new OfficeSimulation(employees)
-  assert.equal(formatTime(sim.minute), '8:00 AM')
+  assert.equal(formatTime(sim.minute), '12:00 AM')
+  assert.equal(sim.lightsOff, true)
+  assert.equal(sim.entranceLocked, true)
   assert.ok(sim.saveEmployee({ ...employees[0], status: 'working' }))
   assert.ok(sim.saveEmployee({ ...employees[1], onLeave: true }))
   assert.ok(sim.saveEmployee({ ...employees[2], status: 'field' }))
+  advanceUntil(sim, () => sim.people.some(person => person.visible))
+  assert.ok(sim.minute < day.workStart)
+  assert.equal(sim.people[0].visible, false)
+  assert.equal(sim.lightsOff, false)
+  assert.equal(sim.entranceLocked, false)
   advanceUntil(sim, () => sim.minute >= day.lunchStart)
   assert.equal(formatTime(sim.minute), '12:00 PM')
   assert.equal(sim.displayActivity(sim.people[1]), 'onLeave')
@@ -231,6 +281,8 @@ test('the day opens at 8, pauses work from noon to 1 and closes at 5', () => {
   const present = sim.people.filter(person => person.visible)
   assert.equal(present.length, employees.length - 2)
   assert.ok(present.every(person => sim.displayActivity(person) === 'lunch'))
+  assert.equal(sim.lightsOff, true)
+  assert.equal(sim.entranceLocked, false)
   const locations = present.map(({ x, z, phase }) => [x, z, phase])
   assert.ok(sim.saveEmployee({ ...employees[2], status: 'automatic' }))
   advanceUntil(sim, () => sim.minute >= day.lunchEnd - 1)
@@ -244,8 +296,42 @@ test('the day opens at 8, pauses work from noon to 1 and closes at 5', () => {
   assert.equal(sim.displayActivity(sim.people[0]), 'typing')
   assert.equal(sim.people[1].visible, false)
   assert.equal(sim.people[2].visible, true)
-  advanceUntil(sim, () => sim.finished)
-  assert.equal(formatTime(sim.minute), '5:00 PM')
+  advanceUntil(sim, () => sim.minute >= day.nightStart)
+  assert.ok(sim.people.some(person => !person.visible && person.phase === 'finished'))
+  assert.ok(sim.people.some(person => person.visible))
+  assert.equal(sim.lightsOff, false)
+  advanceUntil(sim, () => sim.people.every(person => !person.visible))
+  assert.ok(sim.minute > day.workEnd)
+  assert.equal(sim.lightsOff, true)
+  assert.equal(sim.entranceLocked, true)
+  assert.equal(sim.dayNumber, 1)
+  advanceUntil(sim, () => sim.dayNumber === 2)
+  assert.equal(formatTime(sim.minute), '12:00 AM')
   assert.ok(sim.people.every(person => !person.visible))
+  assert.deepEqual(sim.routeFailures, [])
+})
+
+test('midnight starts a new schedule at 5x without resetting saved employee settings or playback', () => {
+  const sim = new OfficeSimulation(employees)
+  const edited = { ...employees[0], note: 'Training tomorrow', onLeave: true }
+  assert.ok(sim.saveEmployee(edited))
+  advanceUntil(sim, () => sim.minute > day.end - .5)
+  const previousLog = sim.log[0]
+  const previousElapsed = sim.elapsed
+  const office = sim.layout
+  sim.update(.2, 5)
+  assert.equal(sim.dayNumber, 2)
+  assert.ok(sim.minute > 0 && sim.minute < 1)
+  assert.ok(sim.elapsed > previousElapsed)
+  assert.equal(sim.layout, office)
+  assert.deepEqual(sim.staff[0], edited)
+  assert.equal(sim.displayActivity(sim.people[0]), 'onLeave')
+  assert.ok(sim.people.every(person => !person.visible && !person.done.size))
+  assert.ok(sim.log.includes(previousLog))
+  advanceUntil(sim, () => sim.people.some(person => person.visible))
+  assert.equal(sim.log[0].day, 2)
+  assert.equal(sim.lightsOff, false)
+  advanceUntil(sim, () => sim.dayNumber === 3)
+  assert.ok(sim.lightsOff)
   assert.deepEqual(sim.routeFailures, [])
 })

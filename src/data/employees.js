@@ -18,11 +18,17 @@ export const statuses = {
   field: 'Out for office matters',
 }
 
-export const day = { start: 8 * 60, lunchStart: 12 * 60, lunchEnd: 13 * 60, end: 17 * 60, minutesPerSecond: .78 }
+export const day = {
+  start: 0, end: 24 * 60, workStart: 8 * 60, workEnd: 17 * 60, lunchStart: 12 * 60, lunchEnd: 13 * 60,
+  nightStart: 18 * 60, nightEnd: 7 * 60, minutesPerSecond: .78,
+}
 export const isLunch = minute => minute >= day.lunchStart && minute < day.lunchEnd
+export const isNight = minute => minute >= day.nightStart || minute < day.nightEnd
 export const routines = {
-  arrival: { at: day.start, stagger: .8, variance: .6 },
+  arrivalHours: [8, 7, 6, 8, 7, 8, 8],
+  departureMinutes: [0, 22, 0, 65, 118, 0, 38],
   coffee: [{ at: 9 * 60 + 5, stagger: 4.4, variance: 1.5 }, { at: 14 * 60 + 6, stagger: 5, variance: 3 }],
+  lunchPrep: { at: day.lunchStart - 90, stagger: 4.2, variance: .6, expiresAt: day.lunchStart - 6 },
   print: [{ at: 9 * 60 + 23, stagger: 6, variance: 2.1 }, { at: 13 * 60 + 10, stagger: 5.8, variance: 3 }],
   chat: [{ at: 10 * 60 + 2, pairStagger: 16, variance: 2 }, { at: 14 * 60 + 34, pairStagger: 19, variance: 2 }],
 }

@@ -11,15 +11,25 @@ function EmployeeForm({ person, desks, save, close, adding = false }) {
   const fieldId = useId()
   const [draft, change] = useState(person)
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
   const update = event => {
     change({ ...draft, [event.target.name]: event.target.value })
     setError('')
   }
-  return <form className="edit-form" onSubmit={event => {
+  return <form className="edit-form" onSubmit={async event => {
     event.preventDefault()
+    if (saving) return
     const profile = { ...draft, name: draft.name.trim(), role: draft.role.trim() }
     if (!profile.name || !profile.role) setError('Enter a name and role.')
-    else if (!desks.some(desk => desk.id === profile.desk) || !save(profile)) setError('Choose an available workstation.')
+    else if (!desks.some(desk => desk.id === profile.desk)) setError('Choose an available workstation.')
+    else {
+      setSaving(true)
+      setError('')
+      try {
+        if (!await save(profile)) setError('Choose an available workstation.')
+      } catch (failure) { setError(failure.message) }
+      finally { setSaving(false) }
+    }
   }}>
     <label>Name<input required maxLength={30} name="name" value={draft.name} onChange={update} autoFocus={adding} /></label>
     <label>Role<input required maxLength={34} name="role" value={draft.role} onChange={update} /></label>
@@ -40,8 +50,8 @@ function EmployeeForm({ person, desks, save, close, adding = false }) {
     </fieldset>
     {error && <p className="form-note" role="alert">{error}</p>}
     <div className="flex gap-2">
-      <button type="submit" className="solid-button">{adding ? 'Add employee' : 'Save changes'}</button>
-      <button type="button" className="secondary-button" onClick={close}>Cancel</button>
+      <button type="submit" className="solid-button" disabled={saving}>{saving ? 'Saving…' : adding ? 'Add employee' : 'Save changes'}</button>
+      <button type="button" className="secondary-button" disabled={saving} onClick={close}>Cancel</button>
     </div>
   </form>
 }
@@ -75,7 +85,7 @@ function StatusNote({ note, save }) {
   </form>
 }
 
-export function Profile({ person, live, activity, desks, follow, onFollow, close, save, setStatus }) {
+export function Profile({ person, live, activity, desks, follow, onFollow, close, save, setStatus, saveNote, canEdit }) {
   const [editing, setEditing] = useState(false)
   const statusId = useId()
   const desk = workstations.find(item => item.id === person.desk)
@@ -87,21 +97,22 @@ export function Profile({ person, live, activity, desks, follow, onFollow, close
       <div className="profile-person"><Portrait person={person} large /><div><h3>{person.name}</h3>
         <p>{person.role}{person.gender !== 'unspecified' && <span className="profile-gender"> · {genders[person.gender]}</span>}</p></div></div>
       <div className="profile-status"><Activity activity={activity} /><span><Building2 size={13} />{desk.name}</span></div>
-      {editing ? <EmployeeForm {...{ person, desks }} save={draft => {
-        if (!save(draft)) return false
+      {editing ? <EmployeeForm {...{ person, desks }} save={async draft => {
+        if (!await save(draft)) return false
         setEditing(false)
         return true
       }} close={() => setEditing(false)} /> : <>
-        <div className="status-setting">
+        {canEdit && <div className="status-setting">
           <label htmlFor={statusId}>Set status</label>
           <select id={statusId} value={person.status ?? 'automatic'} onChange={event => setStatus(event.target.value)}>
             {Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
-        </div>
-        <StatusNote key={person.note ?? ''} note={person.note ?? ''} save={note => save({ ...person, note })} />
+        </div>}
+        {canEdit ? <StatusNote key={person.note ?? ''} note={person.note ?? ''} save={saveNote} /> :
+          person.note && <p className="team-status-note">{person.note}</p>}
         <div className="profile-actions">
           <button className={follow ? 'solid-button' : 'secondary-button'} aria-pressed={follow} onClick={onFollow}><Crosshair size={16} /> {follow ? 'Following' : 'Follow'}</button>
-          <button className="secondary-button" onClick={() => setEditing(true)}><Pencil size={15} /> Edit profile</button>
+          {canEdit && <button className="secondary-button" onClick={() => setEditing(true)}><Pencil size={15} /> Edit profile</button>}
         </div>
         <h4 className="section-label">Today’s schedule</h4>
         <ol className="schedule">{live.schedule.map(event => <li key={event.id}
@@ -117,18 +128,18 @@ export function Profile({ person, live, activity, desks, follow, onFollow, close
 
 export function TeamRow({ person, activity, open, startDrag, toggleLeave }) {
   return <li className="team-item"><button className="team-row" onClick={open} onPointerDown={event => {
-    if (event.pointerType !== 'touch' || event.target.closest('.drag-handle')) startDrag(event, person.id)
+    if (event.pointerType !== 'touch' || event.target.closest('.drag-handle')) startDrag?.(event, person.id)
   }}>
     <Portrait person={person} />
     <span className="team-name"><strong>{person.name}</strong><small>{person.role}</small>
       {person.note && <span className="team-status-note">{person.note}</span>}
     </span>
     <Activity activity={activity} withLabel={false} />
-    <span className="drag-handle" title="Drag to assign a workstation"><GripVertical size={15} aria-hidden="true" /></span>
+    {startDrag && <span className="drag-handle" title="Drag to assign a workstation"><GripVertical size={15} aria-hidden="true" /></span>}
   </button>
-    <button type="button" className="leave-toggle" aria-label={'Toggle leave for ' + person.name} aria-pressed={Boolean(person.onLeave)}
+    {toggleLeave && <button type="button" className="leave-toggle" aria-label={'Toggle leave for ' + person.name} aria-pressed={Boolean(person.onLeave)}
       title={person.onLeave ? 'Clear leave' : 'Mark on leave'} onClick={toggleLeave}>
       <CalendarOff size={13} aria-hidden="true" /><span>{person.onLeave ? 'On leave' : 'Leave'}</span>
-    </button>
+    </button>}
   </li>
 }

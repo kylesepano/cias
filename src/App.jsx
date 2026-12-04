@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import {
-  Activity as ActivityIcon, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Clock3, Focus, Layers3, Minus, Mouse, PanelRight, Pause, Play, Plus, RotateCcw,
-  PencilRuler, ScanLine, UserRoundPlus, Users, X,
+  Activity as ActivityIcon, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Clock3, Focus, Layers3, Minus, Moon, Mouse, PanelRight, Pause, Play, Plus, RotateCcw, Sun,
+  Lock, LogOut, PencilRuler, ScanLine, UserRoundPlus, Users, X,
 } from 'lucide-react'
-import { day, employees, isLunch } from './data/employees.js'
+import { day, isLunch } from './data/employees.js'
 import { officeDefaultLayoutKey, officeLayoutKey } from './data/officeDesign.js'
-import { applyCompactSeating, compactSeatingKey, newEmployee, restoreStaff, storageKey } from './data/roster.js'
+import { newEmployee, storageKey } from './data/roster.js'
+import { readBrowserOffice } from './data/browserOffice.js'
 import { OfficeSimulation, formatTime } from './sim/engine.js'
-import { layoutGeometry, loadOfficeLayout } from './sim/editorLayout.js'
+import { layoutGeometry } from './sim/editorLayout.js'
 import { OfficeScene } from './scene/OfficeScene.jsx'
 import { EventRow, Portrait } from './ui/People.jsx'
 import { AddEmployee, Profile, TeamRow } from './ui/Profile.jsx'
@@ -19,22 +20,37 @@ const panKeys = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
 }
 
-function loadStaff() {
-  try {
-    const stored = localStorage.getItem(storageKey)
-    const staff = restoreStaff(JSON.parse(stored))
-    if (stored && !localStorage.getItem(compactSeatingKey)) {
-      const arranged = applyCompactSeating(staff)
-      try {
-        if (arranged !== staff) localStorage.setItem(storageKey, JSON.stringify(arranged))
-        localStorage.setItem(compactSeatingKey, '1')
-      } catch { /* The seating still applies in this session. */ }
-      return arranged
-    }
-    return staff
-  } catch {
-    return employees
+const themeKey = 'office-simulator.display-theme'
+
+function useDisplayTheme() {
+  const [preference, setPreference] = useState(() => {
+    try {
+      const stored = localStorage.getItem(themeKey)
+      return stored === 'light' || stored === 'dark' ? stored : null
+    } catch { return null }
+  })
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const darkMode = preference ? preference === 'dark' : systemDark
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]').content = darkMode ? '#141e1a' : '#f5f7f4'
+  }, [darkMode])
+
+  function toggleTheme() {
+    const next = darkMode ? 'light' : 'dark'
+    setPreference(next)
+    try { localStorage.setItem(themeKey, next) } catch {}
   }
+
+  return [darkMode, toggleTheme]
 }
 
 function IconButton({ title, onClick, children, pressed, className = '', shortcut, disabled }) {
@@ -42,22 +58,12 @@ function IconButton({ title, onClick, children, pressed, className = '', shortcu
     aria-keyshortcuts={shortcut} onClick={onClick} disabled={disabled}>{children}</button>
 }
 
-function App() {
-  const [staff, setStaff] = useState(loadStaff)
-  const [officeState, setOfficeState] = useState(() => loadOfficeLayout())
-  const [defaultDesign, setDefaultDesign] = useState(() => {
-    try {
-      if (localStorage.getItem(officeDefaultLayoutKey)) return loadOfficeLayout(localStorage, officeDefaultLayoutKey).design
-    } catch { /* Use the loaded layout when browser storage is unavailable. */ }
-    return officeState.design
-  })
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(officeLayoutKey) && !localStorage.getItem(officeDefaultLayoutKey)) {
-        localStorage.setItem(officeDefaultLayoutKey, JSON.stringify(defaultDesign))
-      }
-    } catch { /* The default can still be restored in this session. */ }
-  }, [defaultDesign])
+function App({ initialOffice, canEdit = true, saveShared, signOut }) {
+  const [darkMode, toggleTheme] = useDisplayTheme()
+  const [startingOffice] = useState(() => initialOffice ?? readBrowserOffice())
+  const [staff, setStaff] = useState(startingOffice.staff)
+  const [officeState, setOfficeState] = useState(startingOffice.office)
+  const [defaultDesign, setDefaultDesign] = useState(startingOffice.defaultDesign)
   const sidebarRef = useRef(null)
   const viewportRef = useRef(null)
   const picker = useRef(null)
@@ -76,7 +82,9 @@ function App() {
   const [command, setCommand] = useState(null)
   const [newDraft, setNewDraft] = useState(null)
   const [notice, setNotice] = useState(() => officeState.notice ? { text: officeState.notice } : '')
-  const editor = useOfficeEditor(officeState, defaultDesign, (result, asDefault) => {
+  const editor = useOfficeEditor(officeState, defaultDesign, async (result, asDefault) => {
+    const nextDefault = asDefault ? result.design : defaultDesign
+    if (saveShared) await saveShared({ design: result.design, defaultDesign: nextDefault, staff: simulation.staff })
     const changed = layoutGeometry(result.layout) !== layoutGeometry(officeState.layout)
     simulation.layout = result.layout
     simulation.navigation = result.navigation
@@ -84,9 +92,9 @@ function App() {
     setOfficeState(result)
     if (asDefault) setDefaultDesign(result.design)
     try {
-      localStorage.setItem(officeLayoutKey, JSON.stringify(result.design))
-      if (asDefault || !localStorage.getItem(officeDefaultLayoutKey)) {
-        localStorage.setItem(officeDefaultLayoutKey, JSON.stringify(asDefault ? result.design : defaultDesign))
+      if (!saveShared) {
+        localStorage.setItem(officeLayoutKey, JSON.stringify(result.design))
+        if (asDefault || !localStorage.getItem(officeDefaultLayoutKey)) localStorage.setItem(officeDefaultLayoutKey, JSON.stringify(nextDefault))
       }
       setNotice({ text: asDefault ? 'Office layout saved as your default.' :
         changed ? 'Office layout saved. The workday has restarted.' : 'Office appearance saved.' })
@@ -98,7 +106,8 @@ function App() {
   const { workstations } = officeState.layout
   const time = simulation.minute
   const lunchBreak = isLunch(time)
-  const finished = simulation.finished
+  const lightsOff = simulation.lightsOff
+  const entranceLocked = simulation.entranceLocked
   const present = simulation.people.filter(person => person.visible).length
   const chosen = selection?.kind === 'person' ? staff.find(person => person.id === selection.id) : null
   const live = chosen && simulation.people.find(person => person.id === chosen.id)
@@ -154,7 +163,7 @@ function App() {
       editor.onPointerDown(event)
       return
     }
-    if (!(event.target instanceof HTMLCanvasElement)) return
+    if (!canEdit || !(event.target instanceof HTMLCanvasElement)) return
     const modifiedDrag = event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey)
     if (event.button === 2 || modifiedDrag || (event.pointerType === 'touch' && !event.isPrimary)) {
       setFollow(null)
@@ -174,39 +183,55 @@ function App() {
     setRunning(true)
     refresh()
   }
-  const toggleRunning = () => finished ? restart() : setRunning(value => !value)
+  const toggleRunning = () => setRunning(value => !value)
 
   useEffect(() => {
     const keydown = event => {
       if (editingOffice || event.code !== 'Space' || event.repeat || event.target.closest('input, select, textarea, button, [contenteditable]')) return
       event.preventDefault()
-      if (!finished) setRunning(value => !value)
+      setRunning(value => !value)
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [finished, editingOffice])
+  }, [editingOffice])
 
-  const save = edited => {
+  const save = async edited => {
+    if (!canEdit || !simulation.deskAvailable(edited.desk, edited.id)) return false
+    if (saveShared) {
+      const next = simulation.staff.some(person => person.id === edited.id)
+        ? simulation.staff.map(person => person.id === edited.id ? edited : person)
+        : [...simulation.staff, edited]
+      await saveShared({ design: officeState.design, defaultDesign, staff: next })
+    }
     if (!simulation.saveEmployee(edited)) return false
     setStaff(simulation.staff)
-    try { localStorage.setItem(storageKey, JSON.stringify(simulation.staff)) } catch { /* The current session remains editable. */ }
+    if (!saveShared) {
+      try { localStorage.setItem(storageKey, JSON.stringify(simulation.staff)) } catch { /* The current session remains editable. */ }
+    }
     return true
   }
 
-  const assignDesk = (id, deskId) => {
+  const saveWithNotice = async edited => {
+    try { return await save(edited) }
+    catch (error) { setNotice({ text: error.message, error: true }); return null }
+  }
+
+  const assignDesk = async (id, deskId) => {
     const employee = simulation.staff.find(person => person.id === id)
     const desk = workstations.find(item => item.id === deskId)
     if (!employee || !desk || employee.desk === desk.id) return
-    if (!save({ ...employee, desk: desk.id })) {
+    const saved = await saveWithNotice({ ...employee, desk: desk.id })
+    if (saved === false) {
       setNotice({ text: desk.name + ' is occupied. Drop on an available workstation.', error: true })
       return
     }
-    setNotice({ text: employee.name + ' assigned to ' + desk.name + '.' })
+    if (saved) setNotice({ text: employee.name + ' assigned to ' + desk.name + '.' })
   }
-  const { draggedId, ghost, startDrag } = useEmployeeDrag(picker, selectPerson, assignDesk, () => {
+  const { draggedId, ghost, startDrag: beginDrag } = useEmployeeDrag(picker, selectPerson, assignDesk, () => {
     setFollow(null)
     setNotice('')
   })
+  const startDrag = canEdit ? beginDrag : undefined
   const dragged = staff.find(person => person.id === draggedId)
   const dropDesks = dragged && workstations.filter(desk => desk.id !== dragged.desk && simulation.deskAvailable(desk.id, dragged.id))
   const openDesks = workstations.filter(desk => simulation.deskAvailable(desk.id))
@@ -234,12 +259,14 @@ function App() {
       <div className="app-width topbar-inner">
         <a className="brand" href="./" aria-label="Office Simulator home"><span className="brand-mark"><Box size={23} strokeWidth={1.65} /></span><strong>Office Simulator</strong></a>
         <div className="header-actions">
-          <span className="live-pill"><i className={running && !finished && !editingOffice ? 'pulse-dot' : 'pause-dot'} />
-            {editingOffice ? 'Layout editing' : finished ? 'Day complete' : running ? 'Simulation live' : 'Simulation paused'}</span>
-          <button type="button" className="secondary-button edit-office-button" onClick={beginEditor} disabled={editingOffice}><PencilRuler size={16} /> Edit office</button>
+          <span className="live-pill"><i className={running && !editingOffice ? 'pulse-dot' : 'pause-dot'} />
+            {editingOffice ? 'Layout editing' : running ? 'Simulation live' : 'Simulation paused'}</span>
+          {canEdit && <button type="button" className="secondary-button edit-office-button" onClick={beginEditor} disabled={editingOffice} aria-label="Edit office"><PencilRuler size={16} /><span>Edit office</span></button>}
           <span className="header-divider" />
+          <IconButton title="Dark mode" onClick={toggleTheme} pressed={darkMode}>{darkMode ? <Sun size={19} /> : <Moon size={19} />}</IconButton>
           <IconButton title={sidebar ? 'Hide sidebar' : 'Show sidebar'} onClick={() => setSidebar(value => !value)} pressed={sidebar}
             disabled={editingOffice}><PanelRight size={19} /></IconButton>
+          {signOut && <IconButton title="Sign out" onClick={signOut}><LogOut size={18} /></IconButton>}
         </div>
       </div>
     </header>
@@ -247,7 +274,7 @@ function App() {
     <main className="app-width">
       <div className="page-heading">
         <div><div className="page-eyebrow"><Layers3 size={14} /> WORKSPACE</div><h1>City Internal Audit Services</h1><p>A day in the life of your team.</p></div>
-        <div className="clock-card"><span className="clock-icon"><Clock3 size={21} strokeWidth={1.9} /></span><div><span>{lunchBreak ? 'LUNCH BREAK' : 'OFFICE TIME'}</span><strong>{formatTime(time)}</strong></div></div>
+        <div className="clock-card"><span className="clock-icon"><Clock3 size={21} strokeWidth={1.9} /></span><div><span>{lunchBreak ? 'LUNCH BREAK' : 'OFFICE TIME'} · DAY {simulation.dayNumber}</span><strong>{formatTime(time)}</strong></div></div>
       </div>
 
       <div className={'dashboard ' + (!sidebar ? 'dashboard-wide' : '')}>
@@ -259,9 +286,10 @@ function App() {
             onClickCapture={editor.onClick}>
             <OfficeScene {...{ simulation, speed, refresh, names, indicators, selection, selectPerson, follow, command,
               picker, startDrag, dropDesks }}
-              layout={editor.layout} editing={editingOffice} activeItem={editor.activeItem} lightsOff={lunchBreak}
-              selectObject={editingOffice ? editor.pickObject : selectObject} people={staff} running={running && !finished && !editingOffice} />
-            <div className="scene-caption"><span><Layers3 size={15} /> {editingOffice ? 'Layout preview' : 'Floor plan'}</span><span className="caption-divider" /><span>{lunchBreak ? 'Lights off' : 'Isometric'}</span></div>
+              layout={editor.layout} editing={editingOffice} activeItem={editor.activeItem} lightsOff={lightsOff} entranceLocked={entranceLocked} darkMode={darkMode}
+              selectObject={editingOffice ? editor.pickObject : selectObject} people={staff} running={running && !editingOffice} />
+            <div className="scene-caption"><span><Layers3 size={15} /> {editingOffice ? 'Layout preview' : 'Floor plan'}</span><span className="caption-divider" /><span>{lightsOff ? 'Lights off' : 'Isometric'}</span></div>
+            {entranceLocked && <div className="entrance-status"><Lock size={13} aria-hidden="true" /> Entrance locked</div>}
             {editor.placing && <div className="placement-hint" role="status">Click the floor to place {editor.activeItem?.name}.</div>}
             <div className="view-tools" role="group" aria-label="Camera controls">
               <div className="camera-tool-row">
@@ -277,7 +305,7 @@ function App() {
                 <IconButton className="pan-down" title="Pan down" shortcut="ArrowDown" onClick={() => pan(0, -1)}><ArrowDown size={16} /></IconButton>
               </div>
             </div>
-            {inspect && <div className="object-card"><span className="clock-icon"><ScanLine size={18} /></span><div><strong>{inspect.title}</strong><p>{inspect.detail}</p></div>
+            {inspect && <div className="object-card"><span className="clock-icon"><ScanLine size={18} /></span><div><strong>{inspect.title}</strong><p>{inspect.id === 'entry' ? entranceLocked ? 'Locked while the office is empty' : 'Unlocked while employees are present' : inspect.detail}</p></div>
               <IconButton title="Close object details" onClick={closeSelection}><X size={16} /></IconButton></div>}
             {follow && !inspect && <div className="follow-state"><Focus size={15} /> Following {chosen?.name}</div>}
             {(notice || dragged) && <div className={'assignment-notice' + (notice?.error ? ' assignment-error' : '')} role="status">
@@ -286,12 +314,12 @@ function App() {
             </div>}
             <div className="view-hint"><Mouse size={14} /> {editingOffice ? 'Drag an item to move it' : 'Drag to orbit'} <span /> Right-drag to pan <span /> Scroll to zoom</div>
           </div>
-          <div className="timeline" role="progressbar" aria-label="Workday progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><i style={{ width: progress + '%' }} /></div>
+          <div className="timeline" role="progressbar" aria-label="Day progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><i style={{ width: progress + '%' }} /></div>
           <div className="sim-toolbar">
             <div className="transport">
-              <button className="play-button" onClick={toggleRunning} disabled={editingOffice} title={finished ? 'Replay' : running ? 'Pause (Space)' : 'Resume (Space)'}>
-                {running && !finished ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-                {finished ? 'Replay' : running ? 'Pause' : 'Resume'}
+              <button className="play-button" onClick={toggleRunning} disabled={editingOffice} title={running ? 'Pause (Space)' : 'Resume (Space)'}>
+                {running ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                {running ? 'Pause' : 'Resume'}
               </button>
               <IconButton title="Restart workday" onClick={restart} disabled={editingOffice}><RotateCcw size={17} /></IconButton>
               <span className="toolbar-divider" />
@@ -307,13 +335,14 @@ function App() {
         </section>
 
         {sidebar && <aside className="side-card" ref={sidebarRef} aria-label="Office directory and activity">
-          {editingOffice ? <OfficeEditor {...editor} /> : newDraft ? <AddEmployee person={newDraft} desks={openDesks} close={() => setNewDraft(null)} save={person => {
-            if (!save(person)) return false
+          {editingOffice ? <OfficeEditor {...editor} /> : newDraft ? <AddEmployee person={newDraft} desks={openDesks} close={() => setNewDraft(null)} save={async person => {
+            if (!await save(person)) return false
             selectPerson(person.id)
             return true
           }} /> : chosen ? <Profile key={chosen.id + ':' + chosen.desk} person={chosen} live={live} activity={simulation.displayActivity(live)}
-            desks={workstations.filter(desk => simulation.deskAvailable(desk.id, chosen.id))} save={save}
-            setStatus={status => save({ ...chosen, status })}
+            desks={workstations.filter(desk => simulation.deskAvailable(desk.id, chosen.id))} save={save} canEdit={canEdit}
+            setStatus={status => saveWithNotice({ ...chosen, status })}
+            saveNote={note => saveWithNotice({ ...chosen, note })}
             close={closeSelection} follow={follow === chosen.id} onFollow={toggleFollow} /> : <>
             <div className="side-heading">
               <span className="side-heading-icon"><Users size={19} /></span>
@@ -325,20 +354,20 @@ function App() {
               <button className={tab === 'log' ? 'tab-active' : ''} aria-pressed={tab === 'log'} onClick={() => setTab('log')}><ActivityIcon size={15} /> Activity log</button>
             </div>
             {tab === 'team' ? <>
-              <div className="roster-actions">
+              {canEdit && <div className="roster-actions">
                 <p>{openDesks.length ? 'Drag a person to an open cubicle.' : 'All workstations are assigned.'}</p>
                 <button className="secondary-button" disabled={!openDesks.length} onClick={beginAdd}><UserRoundPlus size={15} /> Add employee</button>
-              </div>
+              </div>}
               <ul className="list-scroll roster">{staff.map((person, index) => <TeamRow key={person.id} person={person}
                 activity={simulation.displayActivity(simulation.people[index])} startDrag={startDrag} open={() => selectPerson(person.id)}
-                toggleLeave={() => save({ ...person, onLeave: !person.onLeave })} />)}</ul>
+                toggleLeave={canEdit ? () => saveWithNotice({ ...person, onLeave: !person.onLeave }) : undefined} />)}</ul>
             </>
               : <ul className="list-scroll event-list">{simulation.log.length ? simulation.log.map(event => <EventRow key={event.id} event={event} staff={staff} />) : <li className="empty-events">Activity appears as employees arrive.</li>}</ul>}
           </>}
         </aside>}
       </div>
-      <footer className="footer"><span><span className="footer-dot" /> Local simulation</span>
-        <span className="footer-hours"><span>Workday · {formatTime(day.start)}–{formatTime(day.end)}</span>
+      <footer className="footer"><span><span className="footer-dot" /> {saveShared ? 'Shared office' : 'Local simulation'}</span>
+        <span className="footer-hours"><span>Work hours · {formatTime(day.workStart)}–{formatTime(day.workEnd)}</span>
           <span>Lunch · {formatTime(day.lunchStart)}–{formatTime(day.lunchEnd)}</span></span></footer>
     </main>
     <div className="employee-ghost" ref={ghost} aria-hidden="true" hidden={!dragged}>

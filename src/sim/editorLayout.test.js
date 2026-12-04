@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert/strict'
 import test from 'node:test'
-import { employees, day } from '../data/employees.js'
+import { employees } from '../data/employees.js'
 import { makeAddition, officeDefaultLayoutKey, officeLayoutKey, originalDesign } from '../data/officeDesign.js'
 import { OfficeSimulation } from './engine.js'
 import { initialLayout, layoutGeometry, loadOfficeLayout, prepareLayout } from './editorLayout.js'
@@ -32,16 +32,16 @@ test('a rearranged office routes employees to their relocated, rotated workstati
   assert.equal(layout.solids.find(group => group.item.id === 'partition-1').parts.length, 2)
   const sim = new OfficeSimulation(employees, loaded)
   const olivia = sim.people[2]
-  for (let i = 0; i < 750 && olivia.phase !== 'work'; i++) sim.step(.1)
+  for (let i = 0; i < 7500 && olivia.phase !== 'work'; i++) sim.step(.1)
   const desk = layout.workstations.find(item => item.id === 'w1')
   assert.equal(olivia.phase, 'work')
   assert.notDeepEqual(desk.seat.position, initialLayout.workstations.find(item => item.id === 'w1').seat.position)
   assert.deepEqual([olivia.x, olivia.z], desk.seat.position)
   assert.equal(olivia.angle, desk.seat.rotation)
   assert.ok(navigation.findPath(layout.entry, desk.seat.approach))
-  for (let i = 0; i < 7500 && !sim.finished; i++) sim.step(.1)
-  assert.equal(sim.minute, day.end)
-  assert.ok(sim.finished)
+  for (let i = 0; i < 20000 && sim.dayNumber === 1; i++) sim.step(.1)
+  assert.equal(sim.dayNumber, 2)
+  assert.ok(sim.minute < 1)
   assert.deepEqual(sim.routeFailures, [])
 })
 

@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { BriefcaseBusiness, CalendarOff, Coffee, Footprints, Laptop, MessageCircle, Printer, Utensils } from 'lucide-react'
+import { BriefcaseBusiness, CalendarOff, Coffee, Droplet, Footprints, Laptop, MessageCircle, Printer, Utensils } from 'lucide-react'
 import { Vector3 } from 'three'
 import { activities } from '../sim/engine.js'
 
 const iconMap = {
   walk: Footprints, work: Laptop, coffee: Coffee, print: Printer, chat: MessageCircle,
-  field: BriefcaseBusiness, leave: CalendarOff, lunch: Utensils,
+  field: BriefcaseBusiness, leave: CalendarOff, lunch: Utensils, water: Droplet,
 }
 
 export function LabelProjector({ nodes, simulation, selection }) {
@@ -62,7 +62,7 @@ export function CharacterLabels({ nodes, people, simulation, names, indicators, 
         (config.note ? ' character-label-with-note' : '')}
         ref={node => { nodes.current[config.id] = node }} title={[config.name, label, config.note].filter(Boolean).join(' · ')}
         aria-label={'View ' + config.name + ' in office'}
-        onClick={() => selectPerson(config.id)} onPointerDown={event => startDrag(event, config.id)}>
+        onClick={() => selectPerson(config.id)} onPointerDown={event => startDrag?.(event, config.id)}>
         {config.note && <span className="character-note">{config.note}</span>}
         {showIdentity && <span className="character-identity">
           {indicators && Icon && <Icon className={'tone-' + tone} size={12} strokeWidth={2.5} />}

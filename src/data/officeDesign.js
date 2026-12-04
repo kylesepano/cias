@@ -1,5 +1,5 @@
 ﻿import {
-  breakSpots, builtInFurniture, chatSpots, coffeeSpots, entry, exteriorWalls, obstacles, office, plants, printSpot, walls, workstations, zones,
+  breakSpots, builtInFurniture, chatSpots, entry, exteriorWalls, obstacles, office, plants, printSpot, walls, workstations, zones,
 } from './layout.js'
 
 export const themes = {
@@ -13,6 +13,11 @@ export const additions = {
   plant: { name: 'Potted plant', width: .63, depth: .63 },
   rug: { name: 'Area rug', width: 2.25, depth: 1.35 },
   table: { name: 'Side table', width: 1.25, depth: .72 },
+  'rectangular-table': { name: 'Rectangular table', width: 1.85, depth: 1, height: .9 },
+  'round-table': { name: 'Round table', width: 1.25, depth: 1.25, height: .9 },
+  chair: { name: 'Chair', width: .64, depth: .68 },
+  oven: { name: 'Oven', width: .85, depth: .68 },
+  'small-printer': { name: 'Small printer', width: .72, depth: .64 },
   cabinet: { name: 'Storage cabinet', width: 1.48, depth: .66 },
   dispenser: { name: 'Water dispenser', width: .68, depth: .64 },
   wall: { name: 'Partition', width: 2.8, depth: .16 },
@@ -41,7 +46,7 @@ const existingById = new Map(existing.map(item => [item.id, item]))
 
 export function makeAddition(id, type, x, z) {
   const item = additions[type]
-  return { ...item, name: item.name + ' ' + id.slice(7), id, type, x, z, angle: 0, height: type === 'table' ? .62 : 1.25,
+  return { ...item, name: item.name + ' ' + id.slice(7), id, type, x, z, angle: 0, height: item.height ?? (type === 'table' ? .62 : 1.25),
     gap: 0, style: 'glass', scale: 1, variant: 1 }
 }
 
@@ -157,7 +162,7 @@ function seatFootprint(seat, width = .64, depth = .68) {
   return { x, z, width: sideways ? depth : width, depth: sideways ? width : depth }
 }
 
-export const baseLayout = { entry, office, workstations, printSpot, coffeeSpots, chatSpots, breakSpots, obstacles }
+export const baseLayout = { entry, office, workstations, printSpot, waterSpots: [], ovenSpots: [], chatSpots, breakSpots, obstacles }
 
 export function buildLayout(design) {
   const items = designItems(design)
@@ -192,7 +197,7 @@ export function buildLayout(design) {
     entry: [door.x, entry[1]],
     workstations: desktops,
     printSpot: transformSeat(printSpot, zones.printer, byId.get('printer')),
-    coffeeSpots, chatSpots, breakSpots,
+    waterSpots: [], ovenSpots: [], chatSpots, breakSpots,
     obstacles: [...perimeter, ...solids.flatMap(group => group.parts)],
   }
 }

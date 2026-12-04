@@ -1,4 +1,4 @@
-import { day, isLunch, statuses } from '../data/employees.js'
+import { day, isLunch, isNight, statuses } from '../data/employees.js'
 import { baseLayout } from '../data/officeDesign.js'
 import { defaultNavigation } from './navigation.js'
 import { createSchedule } from './schedule.js'
@@ -11,6 +11,8 @@ export const activities = {
   sitting: { label: 'Sitting down', tone: 'green', icon: 'work' },
   typing: { label: 'Working', tone: 'green', icon: 'work' },
   coffee: { label: 'Coffee break', tone: 'amber', icon: 'coffee' },
+  water: { label: 'Getting water', tone: 'blue', icon: 'water' },
+  oven: { label: 'Preparing lunch', tone: 'amber', icon: 'lunch' },
   print: { label: 'Printing', tone: 'blue', icon: 'print' },
   chat: { label: 'Chatting', tone: 'pink', icon: 'chat' },
   onBreak: { label: statuses.onBreak, tone: 'amber', icon: 'coffee' },
@@ -20,8 +22,9 @@ export const activities = {
 }
 
 const outside = { field: 'left for office matters', onLeave: 'is on leave' }
-const locations = {
-  coffee: 'coffeeSpots', print: 'printSpot', chat: 'chatSpots', onBreak: 'breakSpots',
+const taskVerbs = {
+  coffee: 'is drinking coffee at their desk', water: 'is getting water from the dispenser',
+  oven: 'is preparing lunch at the oven', print: 'is using the printer', chat: 'is catching up with a colleague',
 }
 const clamp = value => Math.max(0, Math.min(1, value))
 const mix = (from, to, weight) => from + (to - from) * weight
@@ -41,18 +44,28 @@ export class OfficeSimulation {
   }
 
   restart() {
-    this.minute = day.start
+    this.dayNumber = 1
     this.elapsed = 0
     this.log = []
     this.logId = 0
     this.accumulator = 0
-    this.printer = null
+    this.reservations = new Map()
     this.routeFailures = []
+    this.startDay()
+  }
+
+  startDay() {
+    this.minute = day.start
+    this.reservations.clear()
     this.people = this.staff.map((person, index) => this.createPerson(person, index))
   }
 
-  get finished() {
-    return this.minute === day.end && this.people.every(person => person.phase === 'finished')
+  get lightsOff() {
+    return isLunch(this.minute) || (isNight(this.minute) && this.entranceLocked)
+  }
+
+  get entranceLocked() {
+    return this.people.every(person => !person.visible)
   }
 
   duty(person) {
@@ -67,20 +80,21 @@ export class OfficeSimulation {
     const duty = this.duty(person)
     if (duty === 'onLeave' || duty === 'field') return duty
     if (duty === 'lunch') return person.visible ? 'lunch' : 'away'
-    if (this.minute === day.end || person.phase === 'finished') return person.activity
+    if (person.phase === 'finished' || this.minute >= person.departure.at ||
+      (!person.visible && !person.done.has(person.schedule.find(event => event.kind === 'arrive')?.id))) return person.activity
     if (duty === 'working') return 'typing'
     if (duty === 'onBreak') return 'onBreak'
     return person.activity
   }
 
   createPerson(person, index, joinedAt) {
-    const schedule = createSchedule(index, this.seed, joinedAt)
-    const departure = schedule.find(event => event.kind === 'leave').at
+    const schedule = createSchedule(index, this.seed + (this.dayNumber - 1) * 7919, joinedAt, this.layout)
+    const departure = schedule.find(event => event.kind === 'leave')
     const { entry } = this.layout
     return {
-      id: person.id, index, x: entry[0], z: entry[1], angle: 0, phase: joinedAt > departure - 8 ? 'finished' : 'away',
+      id: person.id, index, x: entry[0], z: entry[1], angle: 0, phase: 'away',
       activity: 'away', target: null, seated: null, seatMix: 0, visible: false,
-      schedule, done: new Set(), skipped: new Set(), stride: 0, progress: 0, lunchSince: null,
+      schedule, departure, done: new Set(), skipped: new Set(), stride: 0, progress: 0, lunchSince: null,
     }
   }
 
@@ -104,7 +118,7 @@ export class OfficeSimulation {
   }
 
   report(person, activity, verb) {
-    this.log.unshift({ id: this.logId++, person: person.id, activity, verb, minute: this.minute })
+    this.log.unshift({ id: this.logId++, person: person.id, activity, verb, minute: this.minute, day: this.dayNumber })
     if (this.log.length > 60) this.log.pop()
   }
 
@@ -117,8 +131,14 @@ export class OfficeSimulation {
   }
 
   step(dt) {
-    if (this.finished) return
-    this.minute = Math.min(day.end, this.minute + dt * day.minutesPerSecond)
+    while (this.minute + dt * day.minutesPerSecond >= day.end) {
+      const untilMidnight = (day.end - this.minute) / day.minutesPerSecond
+      this.elapsed += untilMidnight
+      this.dayNumber++
+      this.startDay()
+      dt = Math.max(0, dt - untilMidnight)
+    }
+    this.minute += dt * day.minutesPerSecond
     this.elapsed += dt
     for (const person of this.people) this.advance(person, dt)
   }
@@ -127,21 +147,37 @@ export class OfficeSimulation {
     return this.layout.workstations.find(desk => desk.id === this.staff[person.index].desk)
   }
 
+  releaseStation(person) {
+    const station = person.target?.stationId
+    if (station && this.reservations.get(station) === person.id) this.reservations.delete(station)
+  }
+
   assign(person, event) {
-    if (event?.kind === 'print' && this.printer && this.printer !== person.id) return false
-    const desk = event ? null : this.workstation(person)
-    const spot = event && this.layout[locations[event.kind]]
-    const destination = desk ? { ...desk.seat, deskId: desk.id } :
-      Array.isArray(spot) ? spot[event.slot] : spot ?? { position: this.layout.entry }
+    const kind = event?.kind
     const origin = person.seated?.approach ?? [person.x, person.z]
+    const desk = !event || kind === 'coffee' ? this.workstation(person) : null
+    const stations = kind === 'print' ? [{ ...this.layout.printSpot, stationId: 'printer' }] :
+      kind === 'water' ? this.layout.waterSpots : kind === 'oven' ? this.layout.ovenSpots : null
+    const spot = kind === 'chat' ? this.layout.chatSpots[event.slot] : kind === 'onBreak' ? this.layout.breakSpots[event.slot] : null
+    const distance = ({ position }) => Math.hypot(position[0] - origin[0], position[1] - origin[1])
+    const destination = stations ? stations.filter(({ stationId }) =>
+      !this.reservations.has(stationId) || this.reservations.get(stationId) === person.id)
+      .sort((a, b) => distance(a) - distance(b))[0] :
+      desk ? { ...desk.seat, deskId: desk.id } : spot ?? { position: this.layout.entry }
+    if (!destination) return false
+    if (desk && person.seated?.deskId === desk.id) {
+      person.target = { ...destination, event }
+      this.beginActivity(person)
+      return true
+    }
     const route = this.navigation.findPath(origin, destination.approach ?? destination.position)
     if (!route) {
       this.routeFailures.push({ person: person.id, event: event?.kind ?? 'work', origin, destination })
       if (event?.id !== undefined) person.skipped.add(event.id)
       return false
     }
-    if (event?.kind === 'print') this.printer = person.id
-    else if (this.printer === person.id) this.printer = null
+    this.releaseStation(person)
+    if (destination.stationId) this.reservations.set(destination.stationId, person.id)
     person.target = { ...destination, event }
     person.route = route
     person.waypoint = 0
@@ -159,6 +195,7 @@ export class OfficeSimulation {
 
   takeOffsite(person, kind) {
     if (person.phase === 'offsite' && person.activity === kind) return
+    this.releaseStation(person)
     person.visible = false
     person.target = null
     this.transition(person, 'offsite', kind)
@@ -174,6 +211,7 @@ export class OfficeSimulation {
     for (const event of person.schedule) {
       if (!person.done.has(event.id)) person.skipped.add(event.id)
     }
+    this.releaseStation(person)
     person.visible = false
     person.target = null
     this.transition(person, 'finished', 'away')
@@ -181,12 +219,12 @@ export class OfficeSimulation {
 
   applyDuty(person, duty) {
     const kind = person.target?.event?.kind
-    if (this.minute === day.end) {
+    if (this.minute >= person.departure.at) {
       if (!person.visible) {
         this.closeEmployee(person)
         return true
       }
-      return kind !== 'leave' && this.assign(person, person.schedule.find(event => event.kind === 'leave'))
+      return kind !== 'leave' && this.assign(person, person.departure)
     }
     if (Object.hasOwn(outside, duty)) {
       if (!person.visible) {
@@ -199,7 +237,7 @@ export class OfficeSimulation {
     const breakEvent = { kind: 'onBreak', slot: person.index }
     if (!person.visible) {
       const arrival = person.schedule.find(event => event.kind === 'arrive')
-      if (duty === 'automatic' && this.minute < arrival.at) return true
+      if (this.minute < arrival.at) return true
       if (!this.assign(person, duty === 'onBreak' ? breakEvent : null)) return true
       this.report(person, 'walking', person.done.has(arrival.id) ? 'returned to the office' : 'arrived at the office')
       person.visible = true
@@ -223,7 +261,7 @@ export class OfficeSimulation {
     if (!event) {
       this.transition(person, 'work', 'typing')
       const work = person.schedule.find(item => item.kind === 'work')
-      if (!person.done.has(work.id)) {
+      if (work && !person.done.has(work.id)) {
         person.done.add(work.id)
         this.report(person, 'typing', 'settled in at their desk')
       }
@@ -245,10 +283,9 @@ export class OfficeSimulation {
     }
 
     person.done.add(event.id)
-    const verbs = { coffee: 'is taking a coffee break', print: 'is using the printer', chat: 'is catching up with a colleague' }
     person.until = this.minute + event.duration
     this.transition(person, 'task', event.kind)
-    this.report(person, event.kind, verbs[event.kind])
+    this.report(person, event.kind, taskVerbs[event.kind])
   }
 
   advance(person, dt) {
@@ -270,7 +307,7 @@ export class OfficeSimulation {
       person.lunchSince = null
     }
     person.progress += dt
-    if (duty !== 'automatic' || this.minute === day.end) {
+    if (duty !== 'automatic' || this.minute >= person.departure.at) {
       for (const event of person.schedule) {
         if (event.at > this.minute || person.done.has(event.id) || ['arrive', 'work', 'leave'].includes(event.kind)) continue
         person.skipped.add(event.id)
@@ -296,8 +333,12 @@ export class OfficeSimulation {
       return
     }
     if (this.applyDuty(person, duty)) return
+    if (person.target?.event?.kind === 'oven' && this.minute >= day.lunchEnd) {
+      if (!person.done.has(person.target.event.id)) person.skipped.add(person.target.event.id)
+      if (this.assign(person, null)) return
+    }
     if (person.target?.deskId && person.target.deskId !== this.staff[person.index].desk &&
-        ['work', 'walk', 'orient'].includes(person.phase) && this.assign(person, null)) return
+        ['work', 'walk', 'orient', 'task'].includes(person.phase) && this.assign(person, person.target.event)) return
     if (person.phase === 'walk') {
       const [x, z] = person.route[person.waypoint]
       const dx = x - person.x
@@ -331,19 +372,21 @@ export class OfficeSimulation {
       return
     }
     if (person.phase === 'task' && this.minute < person.until) return
-    if (person.phase === 'task' && person.activity === 'print') this.printer = null
+    if (person.phase === 'task') this.releaseStation(person)
 
     const eligible = person.schedule.filter(event => event.at <= this.minute && !person.done.has(event.id) &&
       !person.skipped.has(event.id) && !['work', 'arrive', 'lunch', 'leave'].includes(event.kind))
-    const event = eligible.find(item => item.kind !== 'print' || !this.printer)
-    if (event && this.assign(person, event)) return
+    for (const event of eligible) {
+      if (event.expiresAt !== undefined && this.minute >= event.expiresAt) person.skipped.add(event.id)
+      else if (this.assign(person, event)) return
+    }
     if (person.phase === 'task') this.assign(person, null)
     else person.activity = (this.elapsed + person.index * 3.2) % 19 > 16 ? 'idle' : 'typing'
   }
 }
 
 export function formatTime(minute) {
-  const hours = Math.floor(minute / 60)
+  const hours = Math.floor(minute / 60) % 24
   return `${hours % 12 || 12}:${String(Math.floor(minute % 60)).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`
 }
 

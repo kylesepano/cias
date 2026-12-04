@@ -19,6 +19,7 @@ export function useOfficeEditor(saved, defaultDesign, commit, picker, viewport) 
   const [placing, setPlacing] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
   const start = useRef(null)
   const drag = useRef(null)
   const layout = useMemo(() => draft ? buildLayout(draft) : saved.layout, [draft, saved])
@@ -52,14 +53,20 @@ export function useOfficeEditor(saved, defaultDesign, commit, picker, viewport) 
     select('')
     setError('')
   }
-  const save = (asDefault = false) => {
+  const save = async (asDefault = false) => {
+    if (saving) return
     const result = prepareLayout(draft)
     if (result.error) {
       setError(result.error)
       return
     }
-    commit(result, asDefault)
-    close()
+    setSaving(true)
+    setError('')
+    try {
+      await commit(result, asDefault)
+      close()
+    } catch (failure) { setError(failure.message) }
+    finally { setSaving(false) }
   }
   const add = type => {
     let next = 1
@@ -89,7 +96,7 @@ export function useOfficeEditor(saved, defaultDesign, commit, picker, viewport) 
     }
   }
   const onPointerDown = event => {
-    if (!(event.target instanceof HTMLCanvasElement) || event.button !== 0 || !event.isPrimary ||
+    if (saving || !(event.target instanceof HTMLCanvasElement) || event.button !== 0 || !event.isPrimary ||
       event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     const { clientX, clientY, pointerId, currentTarget } = event
     if (placing) {
@@ -151,7 +158,7 @@ export function useOfficeEditor(saved, defaultDesign, commit, picker, viewport) 
   }
 
   return {
-    draft, layout, activeItem, select, changeItem, add, remove, place, placing, begin, close, save, error, pickObject,
+    draft, layout, activeItem, select, changeItem, add, remove, place, placing, begin, close, save, error, pickObject, saving,
     onPointerDown, onPointerMove, endDrag, onClick, dragging,
     reset: () => { change(() => defaultDesign); select('') },
     setTheme: theme => change(current => ({ ...current, theme, colors: {} })),
